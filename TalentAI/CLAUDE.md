@@ -222,7 +222,9 @@ the plan changes; `check.py` pins the rounding.
 (`with_call` in `backend/app/main.py`): the call's answers fill every field HR
 has not saved before the joining verdict is judged, and the call's
 communication score is served until Save stores Mistral's regrade (marked with
-its `model`). The dashboard re-reads its rows when a call comes off the phone.
+its `model`: `SCORING_MODEL`, Ministral 8B in `.env.example` because this
+account's Mistral plan allows 0 requests/min to Medium and Small, checked
+2026-12-07). The dashboard re-reads its rows when a call comes off the phone.
 So bulk and single calls both show the Comprehensive score and Joining verdict
 the moment they end; before, each needed HR to open (score) and save (joining)
 the candidate's form.
@@ -289,11 +291,14 @@ tree or process; there is one package.
   2026-12-07; `ai-agent/` there is an older copy) leaves out the backend's
   stored candidate data (`backend/chroma_db/` and the other stored-file
   folders listed in the root `.gitignore`). At the owner's request it does
-  include `resumes/`, `presentation/` and the personal CV `Rahul_AI.pdf`,
-  force-added (`git add -f`) past that `.gitignore`, which still keeps keys
-  and the rest of the candidate data out of any commit. Files over 1 MB in
-  those folders (three resumes, the four walkthrough .pptx/.pdf) were left
-  out: the push timed out with them.
+  include `resumes/` and `presentation/`, force-added (`git add -f`) past
+  that `.gitignore`, less the files over 1 MB in them (three resumes, the
+  four walkthrough .pptx/.pdf: the push timed out with them). The owner then
+  deleted `Rahul_AI.pdf` there and added **`TalentAI/keys`, a copy of
+  `backend/.env` with the live API keys**, kept public on purpose after being
+  warned (2026-12-07). So the GitHub copy is not key-free; the root
+  `.gitignore` only keeps keys and the rest of the candidate data out of
+  commits made from this folder.
   `backend/requirements.txt` is fully pinned; `requirements.lock.txt` pins
   every transitive package.
 

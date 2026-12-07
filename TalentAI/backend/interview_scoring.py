@@ -7,7 +7,8 @@ independent of the ones after it:
      not picked up — is copied onto the candidate for the collective analysis
   2. the call transcript is copied into the candidate's record
   3. the call recording is copied into `interview_files/` next to the resumes
-  4. the transcript goes to Mistral Medium (`SCORING_MODEL`, via LangChain)
+  4. the transcript goes to Mistral (`SCORING_MODEL`: Medium by default,
+     Ministral 8B in `.env.example`, which the plan allows; via LangChain)
      for a communication score, replacing the one Sarvam's agent gave at
      call end
 

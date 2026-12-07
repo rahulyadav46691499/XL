@@ -400,7 +400,9 @@ the phone and drops the transcripts into the same form HR types into.
 - **Communication score**: the Sarvam agent grades the call in its post-call
   extraction (`communication_score`, `communication_summary`), and the session
   carries it as `scores`. HR saving re-grades through `interview_scoring.py`
-  (Mistral Medium) and that score replaces it.
+  (`SCORING_MODEL`: Mistral Medium by default; `.env.example` sets Ministral
+  8B, since the plan allows 0 requests/min to Medium and Small) and that score
+  replaces it.
 - Sessions are JSON files in `voice/sessions/`, so a restart loses nothing and
   pending redials still fire.
 - **Playback**: `/resume/{uuid}/interview/recording` serves the archived copy if
