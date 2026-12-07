@@ -1,0 +1,33 @@
+MISTRAL_API_KEY=xYnhUvR9H9EtqVVxkkeh0qtqPdJBpbxR
+GEMINI_API_KEY=AQ.Ab8RN6JqBHufrHqKLa1sEdegVhPz-yKt06jXmwZgITM9G99aFQ
+
+# ── AI phone calls on Sarvam Voice Agents (backend/voice/). See SETUP.md §4. ──
+
+# Voice Agents API key: Voice Agents dashboard -> Settings -> API Key.
+# NOT the same key as SARVAM_API_KEY below; that one is rejected here.
+SARVAM_VOICE_AGENTS_API_KEY=sk_samvaad_6s7ebtz6_ANcN82ehHxTsmVLWC0TFYX1Z
+
+# This workspace and the agent built for TalentAI (backend/voice/agent_config.json).
+SARVAM_ORG_ID=019f7b93-4337-7933-aac5-cf1487351d6f
+SARVAM_WORKSPACE_ID=019f7b93-434a-7a5b-9255-655ae1293fea
+SARVAM_AGENT_ID=TalentAI-HR-4a763f40-8322
+
+# The number calls go out from: Deploy -> Phone Numbers. Rent one from Sarvam,
+# or connect Exotel / Vobiz / Plivo. The connection id and the number exactly
+# as Sarvam stores it (E.164).
+SARVAM_CONNECTION_ID=413f2f64-7b-40166a3c-c3f3
+SARVAM_AGENT_PHONE_NUMBER=+918064269625
+
+# The inbound deployment that answers candidates who ring the number back
+# (Deploy -> Inbounds). Optional: without it callbacks go unanswered.
+SARVAM_DEPLOYMENT_ID=TalentAI-ca-cbb289a0-6196
+
+# Model API key (dashboard.sarvam.ai), only for the HR voice-preview clip.
+SARVAM_API_KEY=sk_5ngatp8b_JrF689tU0WXarVCzURNy9quy
+
+# Sarvam billing, copied by hand (no API for it): balance and total voice-agent
+# spend (organization_usage_2026-10-07_2026-11-05.csv: 115 min ₹402.50,
+# 93 Vobiz pulses ₹18.60, number rental ₹59) as read at the time below.
+SARVAM_CREDIT_BALANCE=139
+SARVAM_SPENT=480.10
+SARVAM_CREDIT_BALANCE_AT=2026-11-05T04:50:00+05:30
