@@ -286,10 +286,14 @@ tree or process; there is one package.
 - The shared zip (command in SETUP.md §5) leaves out dependencies, caches,
   `backend/.env` and `llm_config.json` (API keys); it keeps the candidate data.
   The public GitHub copy (`TalentAI/` in `rahulyadav46691499/XL`, pushed
-  2026-12-07; `ai-agent/` there is an older copy) also leaves out the
-  candidate data, `resumes/`, `presentation/` and the personal CV
-  `Rahul_AI.pdf`; the root `.gitignore` keeps keys and that data out of any
-  commit.
+  2026-12-07; `ai-agent/` there is an older copy) leaves out the backend's
+  stored candidate data (`backend/chroma_db/` and the other stored-file
+  folders listed in the root `.gitignore`). At the owner's request it does
+  include `resumes/`, `presentation/` and the personal CV `Rahul_AI.pdf`,
+  force-added (`git add -f`) past that `.gitignore`, which still keeps keys
+  and the rest of the candidate data out of any commit. Files over 1 MB in
+  those folders (three resumes, the four walkthrough .pptx/.pdf) were left
+  out: the push timed out with them.
   `backend/requirements.txt` is fully pinned; `requirements.lock.txt` pins
   every transitive package.
 
