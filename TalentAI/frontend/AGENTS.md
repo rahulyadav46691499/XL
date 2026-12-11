@@ -19,9 +19,15 @@ doesn't have, the translation belongs in `api.ts`, not in the page.
 - `CandidateEvaluation` is the UI's shape; `BackendResume` is the backend's.
   `toEvaluation()` maps one to the other — matched/missing/transferable skills are
   derived here by comparing resume skills to JD skills (case-insensitively).
-- `shortlist_decision` is **derived on the frontend** from the embedding similarity
-  score via `decisionFromScore()` (≥75 Interview, ≥60 On Hold). The backend has no
-  opinion on it. A saved HR override outranks the score.
+- `shortlist_decision` starts as `DEFAULT_DECISION` ("Interview") for everyone;
+  the embedding similarity score no longer decides it (it used to, via
+  `decisionFromScore()`, ≥75 Interview / ≥60 On Hold). A saved HR override
+  outranks it. The score only colours things, through `MATCH_THRESHOLDS` /
+  `matchColor()` in `components/charts.tsx`: **82 / 79**, fitted on 2026-12-11
+  to `mistral-embed`, which puts every resume between 74 and 88. Refit them
+  whenever the backend's embedding model changes. Graded scores (the call's
+  comprehensive score, the score breakdown) keep `SCORE_THRESHOLDS`, 75 / 60:
+  a grade and a cosine similarity are not on one scale.
 - The **stored value is `"Interview"`; the label HR reads is "Selected for R1"**.
   `decisionLabel()` in `lib/api.ts` is the only place that translates — use it for
   every visible decision (dropdown, row pill, hover card, filter chip, pipeline
@@ -682,8 +688,9 @@ Removed on request, don't restore without being asked:
 
 - The `60` / `75` scale key above the Match column, **and** the two threshold ticks
   `ScoreRuler` drew on every fill. The ruler is a plain 0–100 bar now; the Decision
-  pill in the same row carries the cut-off. `SCORE_THRESHOLDS` still drives
-  `scoreColor()` and the score histogram's markers.
+  pill in the same row carries the cut-off. `MATCH_THRESHOLDS` still colours
+  the score histogram's Resume view (by each bin's middle) and the Median match
+  tile; `SCORE_THRESHOLDS` its Comprehensive view.
 - The **Recording / Transcript column** — the inline `<audio>` player and the
   `.txt` download. Both still exist in the HR modal footer, and
   `interview_recording_url` / `interview_transcript_url` are still on
@@ -710,9 +717,9 @@ Both live in `app/globals.css` and nothing outside it invents a value.
   `--decision-interview` / `-hold` / `-rejected` (+ their `-wash` and `-ink`
   steps), and `--danger` / `--danger-strong` / `--danger-wash` for errors,
   invalid fields and delete. No `red-500`, `emerald-*`, `amber-*` or raw hex
-  in a component; `scoreColor()` in `components/charts.tsx` is the single
-  score→colour mapping (the HR modal had grown a second one with different
-  thresholds).
+  in a component; `scoreColor()` (grades) and `matchColor()` (the embedding
+  match) in `components/charts.tsx` are the only score→colour mappings (the HR
+  modal had once grown its own, with different thresholds).
 - The `* { border-color: var(--border) }` reset **must stay inside
   `@layer base`**. Unlayered CSS outranks every layered rule regardless of
   specificity, so while it sat outside a layer it silently overrode every

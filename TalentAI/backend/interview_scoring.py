@@ -7,8 +7,7 @@ independent of the ones after it:
      not picked up — is copied onto the candidate for the collective analysis
   2. the call transcript is copied into the candidate's record
   3. the call recording is copied into `interview_files/` next to the resumes
-  4. the transcript goes to Mistral (`SCORING_MODEL`: Medium by default,
-     Ministral 8B in `.env.example`, which the plan allows; via LangChain)
+  4. the transcript goes to Ministral 8B (`SCORING_MODEL`, via LangChain)
      for a communication score, replacing the one Sarvam's agent gave at
      call end
 
@@ -25,18 +24,18 @@ import logging
 import os
 
 from langchain.agents import create_agent
-from langchain_mistralai import ChatMistralAI
 from pydantic import BaseModel, Field
 
 from voice import calls
 
 logger = logging.getLogger(__name__)
 
-# Grading runs on Mistral Medium rather than the app's activeChatModel: it is
-# off every critical path (nobody waits on it), and keeping it pinned here means
-# switching the chat provider in llm_config.json cannot silently move the scores
-# a recruiter is comparing candidates on.
-SCORING_MODEL = os.getenv("SCORING_MODEL", "mistral-medium-latest")
+# Grading runs on its own pinned model rather than the app's activeChatModel:
+# it is off every critical path (nobody waits on it), and pinning it here means
+# switching the chat model in llm_config.json cannot silently move the scores a
+# recruiter is comparing candidates on. Ministral 8B, not Mistral Medium: this
+# account's plan allows Medium 0 requests/min (429, checked 2026-12-07).
+SCORING_MODEL = os.getenv("SCORING_MODEL", "ministral-8b-2512")
 _CONFIG_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "llm_config.json"
 )
@@ -105,8 +104,12 @@ def scoring_agent():
     model that answers "85/100" or invents a third number fails loudly here
     instead of writing nonsense next to a candidate's name.
     """
+    # Imported here, not at the top: agents opens Chroma, and this module stays
+    # importable without it. agents.mistral shares the model's rate limiter
+    # with chat, so calls ending together queue instead of failing with 429.
+    from agents import mistral
     return create_agent(
-        model=ChatMistralAI(model=SCORING_MODEL, api_key=_mistral_key(), temperature=0),
+        model=mistral(SCORING_MODEL, _mistral_key()),
         tools=[],
         system_prompt=_PROMPT,
         response_format=InterviewScores,

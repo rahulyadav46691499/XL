@@ -9,8 +9,7 @@
 | **Pydantic** | 2.13.4 | Data validation & structured output | Enforces schema for LLM responses (JDOutput, ResumeOutput) |
 | **LangChain** | 1.3.13 | LLM orchestration | Agent creation with structured response formatting |
 | **LangGraph** | 1.2.9 | Agent state machine | Middleware support (`dynamic_prompt`), checkpointing (`InMemorySaver`), multi-turn chat |
-| **LangChain MistralAI** | 1.1.6 | LLM + Embeddings provider | `ministral-8b-2512` for structured extraction; `mistral-embed` for vector embeddings |
-| **LangChain Google GenAI** | 4.2.7 | Chatbot LLM | `gemini-2.5-flash` powers the HR assistant — chosen for conversational quality & context handling |
+| **LangChain MistralAI** | 1.1.6 | The only LLM + embeddings provider | `ministral-14b-2512` for structured extraction and the document check, `ministral-8b-2512` for the chatbot and call scoring, `mistral-embed` for vector embeddings. Gemini was removed 2026-12-11 |
 | **LangChain Chroma** | 1.1.0 | Vector DB integration | Persistent document + embedding storage with metadata filtering |
 | **ChromaDB** | (via langchain-chroma) | Vector database | Open-source, embedded, supports metadata queries — no external DB needed |
 | **LiteParse** | 2.5.1 | Document parsing | Extracts text from PDFs and other uploaded documents |
@@ -43,12 +42,13 @@
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                        AI / LLM Layer                                   │
 │  ┌─────────────────────────┐    ┌──────────────────────────────────┐   │
-│  │  Mistral (ministral-8b) │    │  Gemini (gemini-2.5-flash)       │   │
+│  │  Mistral (ministral-14b)│    │  Mistral (ministral-8b)          │   │
 │  │  - JD structured extract│    │  - HR chatbot assistant          │   │
 │  │  - Resume structured    │    │  - Conversational Q&A            │   │
 │  │    extract               │    │  - Candidate comparison          │   │
-│  │  - Embeddings (mistral-  │    │                                  │   │
-│  │    embed)                │    │                                  │   │
+│  │  - Document check        │    │  - Post-call scoring             │   │
+│  │  Embeddings: mistral-    │    │  Each model: 2 requests/min,     │   │
+│  │    embed                 │    │  queued (agents.mistral)         │   │
 │  └─────────────────────────┘    └──────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────────┘
                                 │
@@ -139,7 +139,7 @@
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                     │
 │  GET /chatbot?user_input=...&thread_id=...&resume_uuid=...          │
-│     └─ LangGraph agent (Gemini) with dynamic_prompt middleware      │
+│     └─ LangGraph agent (Mistral) with dynamic_prompt middleware     │
 │     └─ Middleware loads resume context (redacted PII)               │
 │     └─ If resume_uuid set → scoped to 1 candidate + its JD          │
 │     └─ If empty → all resumes (dashboard comparison mode)           │
@@ -208,6 +208,16 @@ score = max(0, min(1, similarity)) × 100   ← clamped to 0–100%
 
 **Implementation location:** [`logic.py`](backend/logic.py:62) — `cosine_similarity()` and [`calculate_similarity()`](backend/logic.py:78)
 
+The scale depends on the embedding model. `mistral-embed` puts the stored
+resumes at 74–88 against their JDs, where Gemini's had them at 47–73; every
+stored score was recomputed from the new vectors when Gemini was removed
+(2026-12-11), so old and new candidates sit on one scale. The Match column's
+colour bands (`MATCH_THRESHOLDS` in `frontend/components/charts.tsx`) were
+split from the graded scores' 75/60 the same day and fitted to it: 82/79,
+where 75/60 had painted 41 of 44 green. Neither
+model separates a resume's own JD from the others well: each ranked the own JD
+first among six for 8 resumes in 44, about chance.
+
 ### 5.2 SHA-256 Content Hash (Duplicate Detection)
 
 ```
@@ -236,7 +246,8 @@ different rules:
 
 | Decision | Rationale |
 |---|---|
-| **Dual-LLM strategy** | Mistral (`ministral-8b-2512`) handles structured extraction (deterministic, `temperature=0`); Gemini (`gemini-2.5-flash`) handles open-ended chat. Separation of concerns for cost and quality. |
+| **One provider, two models** | Mistral only (Gemini removed 2026-12-11, after Google disabled its key). `ministral-14b-2512` handles structured extraction (deterministic, `temperature=0`), `ministral-8b-2512` open-ended chat and call scoring; both are what the free plan allows (Medium and Small get 0 requests/min). |
+| **Rate limit as a queue** | The plan allows 2 requests/min per model and `ChatMistralAI` does not retry a 429, so `agents.mistral()` gives each model one shared `InMemoryRateLimiter` (one request per ~31s, `MISTRAL_REQUESTS_PER_MINUTE`). Calls wait for a slot instead of failing: a resume costs two parse-model calls (document check, extraction), so a batch runs at about one resume a minute, and the extraction has no overall timeout because the queue wait would count against it. The chatbot uses `ainvoke` so a wait never blocks the event loop. The all-candidates chat gives each resume an equal share of 60k chars (`ALL_RESUMES_CHARS`) to stay under the 40k tokens/min limit. |
 | **PII redaction in chatbot** | Email and phone are stripped from resume text before reaching the LLM middleware — defense-in-depth beyond prompt instructions. |
 | **Parallel resume processing** | `asyncio.gather` with `return_exceptions=True` ensures one bad resume doesn't fail the whole batch. |
 | **Local file storage** | Original resumes saved to `resume_files/` keyed by UUID, original JDs to `jd_files/` keyed by job id. Both are served with `Content-Disposition: inline` so HR opens them in a tab instead of downloading. A rekeyed JD keeps its old filename — the path is in metadata, so the name doesn't matter. A comment notes this should move to object storage for multi-box deployments. |
@@ -400,9 +411,8 @@ the phone and drops the transcripts into the same form HR types into.
 - **Communication score**: the Sarvam agent grades the call in its post-call
   extraction (`communication_score`, `communication_summary`), and the session
   carries it as `scores`. HR saving re-grades through `interview_scoring.py`
-  (`SCORING_MODEL`: Mistral Medium by default; `.env.example` sets Ministral
-  8B, since the plan allows 0 requests/min to Medium and Small) and that score
-  replaces it.
+  (`SCORING_MODEL`, Ministral 8B: the plan allows 0 requests/min to Medium
+  and Small) and that score replaces it.
 - Sessions are JSON files in `voice/sessions/`, so a restart loses nothing and
   pending redials still fire.
 - **Playback**: `/resume/{uuid}/interview/recording` serves the archived copy if

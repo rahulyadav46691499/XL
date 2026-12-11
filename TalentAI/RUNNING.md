@@ -70,8 +70,11 @@ Then open `backend/.env` in an editor and set at least:
 
 | Key | Needed for | Where to get it |
 |---|---|---|
-| `GEMINI_API_KEY` | **Required: the backend will not start without it.** Resume/JD parsing, search, chat | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
-| `MISTRAL_API_KEY` | Scoring a finished phone call | [console.mistral.ai](https://console.mistral.ai) |
+| `MISTRAL_API_KEY` | **Required for all the AI:** resume/JD parsing, match scores, chat, scoring a finished phone call | [console.mistral.ai](https://console.mistral.ai) |
+
+Mistral's free plan allows 2 requests a minute per model, and the app queues
+its calls to stay under that, so a batch of resumes takes about a minute per
+resume. If your plan allows more, set `MISTRAL_REQUESTS_PER_MINUTE`.
 
 The `SARVAM_*` values are only for the **AI Phone Call** button. Leave them
 empty and everything else works; SETUP.md §4 explains each one.
@@ -181,11 +184,11 @@ The full list is in `CLAUDE.md` §4.
 | You see | Fix |
 |---|---|
 | Dashboard is empty, browser console says `Failed to fetch` | The backend is not running. Start it (step 3) |
-| Backend crashes on start: `API key required for Gemini Developer API` | `GEMINI_API_KEY` is empty or `backend/.env` is missing (step 1) |
 | `ModuleNotFoundError` when starting the backend | Run the step 2 install inside `backend/`, and start with `.venv/bin/python` (Windows: `.venv\Scripts\python`) |
 | `next: command not found` | `npm install` in `frontend/` has not run or failed |
 | `address already in use` on 8000 or 3000 | Something else holds the port. macOS: `lsof -nP -iTCP:8000 -sTCP:LISTEN`. Windows: `netstat -ano \| findstr :8000` |
-| Resume upload fails with an API/auth error | `GEMINI_API_KEY` missing or wrong in `backend/.env`. Restart the backend after editing it |
+| Resume upload or chat fails with an API/auth error | `MISTRAL_API_KEY` missing or wrong in `backend/.env` (or in the app's LLM settings). Restart the backend after editing it |
+| A batch of resumes takes minutes | Expected on Mistral's free plan: about a minute per resume (step 1). Raise `MISTRAL_REQUESTS_PER_MINUTE` if your plan allows |
 | "AI Phone Call" says calls are not set up | Expected without the Sarvam keys. See SETUP.md §4 |
 | A pip package tries to compile on Windows | Use Python 3.13, or install the C++ Build Tools for Visual Studio |
 

@@ -22,13 +22,36 @@ import { formatStat, MetricRow } from "@/lib/collective";
  * Score bands, for colour and commentary only — they decide nothing (see
  * DEFAULT_DECISION in lib/api.ts). Every score bar, histogram and progress
  * fill in the app reads them from here, so two screens can never disagree
- * about whether 78 is good.
+ * about whether 78 is good. These are for graded 0-100 scores (the call's
+ * comprehensive score, the score breakdown); the resume match has its own.
  */
 export const SCORE_THRESHOLDS = { interview: 75, hold: 60 };
 
 export function scoreColor(s: number): string {
-  if (s >= SCORE_THRESHOLDS.interview) return "var(--decision-interview)";
-  if (s >= SCORE_THRESHOLDS.hold) return "var(--decision-hold)";
+  return bandColor(s, SCORE_THRESHOLDS);
+}
+
+/**
+ * Bands for the resume match score, which is not a grade but the cosine
+ * similarity of two embeddings, on the scale of whichever model made them.
+ *
+ * Fitted to `mistral-embed` (backend/vector_store.py) on 2026-12-11. It packs
+ * every resume between 74 and 88 against its JD (Gemini spread them 47-73), so
+ * 75/60 painted 41 of 44 candidates green. 82/79 splits that pool 21 green /
+ * 15 amber / 8 red, and of the candidates HR had decided on, shows 8 of 15
+ * Interview green (4 red) and 2 of 4 Rejected red. A rough hint at best: either
+ * model ranked a resume's own JD first among six only 8 times in 44. Refit when
+ * the embedding model changes.
+ */
+export const MATCH_THRESHOLDS = { interview: 82, hold: 79 };
+
+export function matchColor(s: number): string {
+  return bandColor(s, MATCH_THRESHOLDS);
+}
+
+function bandColor(s: number, t: { interview: number; hold: number }): string {
+  if (s >= t.interview) return "var(--decision-interview)";
+  if (s >= t.hold) return "var(--decision-hold)";
   return "var(--decision-rejected)";
 }
 

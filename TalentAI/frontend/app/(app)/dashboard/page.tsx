@@ -20,7 +20,7 @@ import ProgressBar from "@/components/ProgressBar";
 import JdPicker from "@/components/JdPicker";
 import JdBar from "@/components/JdBar";
 import CallCalendar from "@/components/CallCalendar";
-import { ChartPanel, StatTile, BarList, Histogram, SkillCloud, CATEGORY_LABEL, SkillChip, SCORE_THRESHOLDS, scoreColor, JOINING_STYLE } from "@/components/charts";
+import { ChartPanel, StatTile, BarList, Histogram, SkillCloud, CATEGORY_LABEL, SkillChip, MATCH_THRESHOLDS, matchColor, scoreColor, JOINING_STYLE } from "@/components/charts";
 import HrScreeningModal from "./HrScreeningModal";
 
 /**
@@ -1003,7 +1003,7 @@ export default function DashboardPage() {
     [coverageRows]
   );
 
-  const scoreOverstatesFit = meanCoverage < 20 && insights.medianScore >= SCORE_THRESHOLDS.hold;
+  const scoreOverstatesFit = meanCoverage < 20 && insights.medianScore >= MATCH_THRESHOLDS.hold;
 
   /**
    * Queue AI screening calls for every ticked candidate.
@@ -1241,7 +1241,7 @@ export default function DashboardPage() {
         <StatTile
           label="Median match"
           value={insights.medianScore + "%"}
-          tone={scoreOverstatesFit || insights.medianScore < SCORE_THRESHOLDS.hold ? "hold" : "neutral"}
+          tone={scoreOverstatesFit || insights.medianScore < MATCH_THRESHOLDS.hold ? "hold" : "neutral"}
         />
         <StatTile
           label="Scarce Skills"
@@ -1506,7 +1506,10 @@ export default function DashboardPage() {
             ) : (
               <Histogram
                 bins={scoreView === "resume" ? insights.scoreBins : insights.communicationBins}
-                barColor={(b) => scoreColor(b.from)}
+                // A bar takes its bin's colour from the bin's middle for the
+                // match: bins are 10 wide and the match bands sit 3 apart
+                // inside 70-90, so the lower edge painted every 80s bar amber.
+                barColor={(b) => (scoreView === "resume" ? matchColor(b.from + 5) : scoreColor(b.from))}
               />
             )}
             {/* Only the denominator survives here: what one bar is was plain

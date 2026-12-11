@@ -328,11 +328,13 @@ compress that copy. The receiver runs §2 and gets a working install.
 ## Environment files
 
 `backend/.env` is not in the zip, because it holds API keys. Copy
-`backend/.env.example` to `backend/.env` and fill it in: `GEMINI_API_KEY` and
-`MISTRAL_API_KEY` for the app, the Sarvam values (§4) for phone calls.
+`backend/.env.example` to `backend/.env` and fill it in: `MISTRAL_API_KEY` for
+the app (parsing, match scores, chat, call scoring: Mistral does all of it), the
+Sarvam values (§4) for phone calls.
 
 `llm_config.json` (the app's LLM settings, project root) is left out for the
-same reason. Without it the backend runs on Gemini with the keys from `.env`;
+same reason. Without it the backend runs on Mistral (Ministral 14B parses,
+Ministral 8B chats) with the key from `.env`;
 the file is written, keys included, the first time someone saves the LLM
 settings in the app.
 

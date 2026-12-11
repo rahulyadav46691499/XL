@@ -25,6 +25,15 @@ whoever receives the zip; keep the two consistent.
 Everything except the **AI Phone Call** button works without the Sarvam values
 in `backend/.env`; without them that button says which are missing.
 
+**All the AI runs on Mistral**, one key (`MISTRAL_API_KEY`); Gemini was removed
+on 2026-12-11, after Google disabled its key. Ministral 14B parses JDs and
+resumes and runs the document check, Ministral 8B chats and scores calls,
+`mistral-embed` makes the match score. The free plan allows 2 requests/min per
+model (Medium and Small: 0), so `backend/agents.py:mistral()` queues every call
+behind one rate limiter per model (`MISTRAL_REQUESTS_PER_MINUTE`): a batch of
+resumes runs at about one a minute. Why each piece is shaped that way: the
+decisions table in `backend/ARCHITECTURE.md`.
+
 `.claude/launch.json` defines these same two for the Browser pane, plus
 `frontend-3010`, the same frontend on :3010 for when another project holds
 :3000 (the backend allows any origin). They are the only code in the repo; the
@@ -216,13 +225,25 @@ per-candidate table is estimated throughout. The dashboard's calendar reads the 
 rows plus pending redials (`GET /interviews/schedule`). Change the rate when
 the plan changes; `check.py` pins the rounding.
 
+### The Match colours are fitted to the embedding model
+
+A resume's match score is the cosine similarity of its embedding with its
+JD's (`backend/logic.py:calculate_similarity`), so its scale belongs to the
+model in `backend/vector_store.py`: `mistral-embed` packs every resume into
+74–88, Gemini's spread them over 47–73. The frontend's colour bands
+(`MATCH_THRESHOLDS` in `frontend/components/charts.tsx`, 82/79; graded scores
+keep `SCORE_THRESHOLDS`, 75/60) are fitted to
+that range. Changing the embedding model means re-embedding Chroma (Chroma
+refuses vectors of another size), recomputing every stored `similarity_score`,
+and refitting the bands: all three were done when Gemini was removed.
+
 ### A finished call scores its row without HR
 
 `GET /jd/{id}/resumes` reads each called candidate's session
 (`with_call` in `backend/app/main.py`): the call's answers fill every field HR
 has not saved before the joining verdict is judged, and the call's
 communication score is served until Save stores Mistral's regrade (marked with
-its `model`: `SCORING_MODEL`, Ministral 8B in `.env.example` because this
+its `model`: `SCORING_MODEL`, Ministral 8B by default because this
 account's Mistral plan allows 0 requests/min to Medium and Small, checked
 2026-12-07). The dashboard re-reads its rows when a call comes off the phone.
 So bulk and single calls both show the Comprehensive score and Joining verdict
@@ -257,8 +278,9 @@ npx tsc --noEmit
 for c in screening-questions screening-flow upload-progress jd-search collective call-status pool-decision call-calendar; do node --experimental-strip-types lib/$c.check.ts; done
 ```
 
-Backend, from `backend/`: `.venv/bin/python job_id.py` and
-`.venv/bin/python screening_questions.py`.
+Backend, from `backend/`: `.venv/bin/python job_id.py`,
+`.venv/bin/python screening_questions.py` and `.venv/bin/python agents.py`
+(the Mistral rate limiter and the stale-config fallback).
 
 **Non-trivial logic leaves one runnable check behind.** Add to the nearest
 existing `demo()` / `.check.ts` rather than starting a new suite.

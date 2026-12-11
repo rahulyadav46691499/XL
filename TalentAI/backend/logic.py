@@ -11,7 +11,9 @@ from fastapi import HTTPException, UploadFile
 from langchain_core.documents import Document
 from liteparse import LiteParse
 
-from agents import jd_agent, resume_agent
+# The module, not its agents: `from agents import jd_agent` froze the agents
+# built at import, so a model chosen in LLM settings never reached parsing.
+import agents
 from document_check import verify_document
 from job_id import normalize_job_id
 from output_parser import MAX_FLAGS, JDOutput, ResumeOutput
@@ -221,7 +223,7 @@ async def create_jd(
         jd_hash = reject_duplicate_jd(jd_text)
 
         stage(upload_id, "analyzing")
-        agent_result = await jd_agent.ainvoke({"messages": [{"role": "user","content": jd_text}]})
+        agent_result = await agents.jd_agent.ainvoke({"messages": [{"role": "user","content": jd_text}]})
 
         jd_output: JDOutput = agent_result["structured_response"]
         print(f"[JD] LLM extracted {len(jd_output.skills)} skills: {jd_output.skills}", flush=True)
@@ -427,14 +429,12 @@ async def create_resume(file: UploadFile,jd_uuid: str,upload_id: str = "") -> di
         agent_input = (f"Job description:\n{jd_document.page_content}\n\n---\n\nResume:\n{resume_text}")
 
         stage(upload_id, "analyzing")
-        try:
-            agent_result = await asyncio.wait_for(
-                resume_agent.ainvoke({"messages": [{"role": "user", "content": agent_input}]}),
-                timeout=180,
-            )
-        except asyncio.TimeoutError:
-            raise HTTPException(status_code=504,
-                                detail="LLM processing timed out for this resume")
+        # No overall timeout: a batch's resumes queue for the parse model's
+        # rate-limit slot (agents.mistral), so the tenth waits minutes before
+        # its request even starts, and a 180s cap failed it for waiting.
+        # ChatMistralAI's own 60s timeout still bounds each request.
+        agent_result = await agents.resume_agent.ainvoke(
+            {"messages": [{"role": "user", "content": agent_input}]})
 
         resume_output: ResumeOutput = agent_result["structured_response"]
         # The prompt asks for 1-5 of each; trim here so the cap holds even when

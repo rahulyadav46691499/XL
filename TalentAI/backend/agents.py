@@ -7,24 +7,25 @@ from pathlib import Path
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain.agents.middleware import dynamic_prompt, ModelRequest
+from langchain_core.rate_limiters import InMemoryRateLimiter
 from langgraph.checkpoint.memory import InMemorySaver
 from output_parser import JDOutput, ResumeOutput
 from vector_store import vector_store
 from langchain_mistralai import ChatMistralAI
-from langchain_google_genai import ChatGoogleGenerativeAI
 
 load_dotenv()
 
 CONFIG_PATH = Path(__file__).parent.parent / "llm_config.json"
 
+# Mistral does every LLM call: parsing, chat, the document check, call scoring,
+# and (vector_store.py) the embeddings. Gemini was removed on 2026-12-11, after
+# Google disabled its key. These are the models this account's plan allows:
+# Mistral Medium, Small and Magistral get 0 requests/min (429, checked
+# 2026-12-07 and 2026-12-11), the Ministral family 2 requests/min each.
+PARSE_MODEL = "ministral-14b-2512"
+CHAT_MODEL = "ministral-8b-2512"
+
 # Default config used when no stored config exists.
-#
-# Gemini for everything here. Mistral stays configured, but the only thing that
-# uses it now is the post-call communication score
-# (`backend/interview_scoring.py`), which is pinned to it deliberately and is
-# off every user-facing path — a Mistral outage should never again be able to
-# fail a resume upload, which is what a 500 from their API did when parsing ran
-# on it.
 DEFAULT_CONFIG = {
     "providers": [
         {
@@ -32,27 +33,45 @@ DEFAULT_CONFIG = {
             "name": "Mistral",
             "apiKey": os.environ.get("MISTRAL_API_KEY", ""),
             "models": [
-                {"id": "mistral-medium-latest", "name": "Mistral Medium"},
-                {"id": "mistral-small-latest", "name": "Mistral Small"},
+                {"id": "ministral-14b-2512", "name": "Ministral 14B"},
                 {"id": "ministral-8b-2512", "name": "Ministral 8B"},
-            ],
-        },
-        {
-            "id": "gemini",
-            "name": "Gemini",
-            "apiKey": os.environ.get("GEMINI_API_KEY", ""),
-            "models": [
-                {"id": "gemini-3.6-flash", "name": "Gemini 3.6 Flash"},
-                {"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash"},
-                {"id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash Lite"},
+                {"id": "ministral-3b-2512", "name": "Ministral 3B"},
             ],
         },
     ],
-    "activeParseProvider": "gemini",
-    "activeParseModel": "gemini-3.6-flash",
-    "activeChatProvider": "gemini",
-    "activeChatModel": "gemini-3.6-flash",
+    "activeParseProvider": "mistral",
+    "activeParseModel": PARSE_MODEL,
+    "activeChatProvider": "mistral",
+    "activeChatModel": CHAT_MODEL,
 }
+
+# The plan's limit is per model, and ChatMistralAI retries network errors but
+# not a 429: past the second request in a minute, every resume in a batch
+# failed. So each model gets one limiter, shared by everything that calls it,
+# and requests queue for their slot instead. ponytail: in-process only; a
+# second backend process, or anything else on the same key, can still hit 429.
+REQUESTS_PER_MINUTE = float(os.getenv("MISTRAL_REQUESTS_PER_MINUTE", "2"))
+_limiters: dict[str, InMemoryRateLimiter] = {}
+
+
+def mistral(model: str, api_key: str = "") -> ChatMistralAI:
+    """A Mistral chat model that waits its turn under the plan's rate limit."""
+    if model not in _limiters:
+        # One request per slot, slots 5% wider than the limit, so no minute
+        # ever sees one too many. The bucket starts empty; fill it, or the
+        # first request after a start waits a whole slot for nothing.
+        limiter = InMemoryRateLimiter(requests_per_second=REQUESTS_PER_MINUTE / 60 / 1.05,
+                                      check_every_n_seconds=0.25, max_bucket_size=1)
+        limiter.available_tokens = 1
+        _limiters[model] = limiter
+    return ChatMistralAI(
+        model=model,
+        temperature=0,
+        api_key=api_key or os.environ.get("MISTRAL_API_KEY", ""),
+        timeout=60,
+        max_retries=2,
+        rate_limiter=_limiters[model],
+    )
 
 
 def _load_config() -> dict:
@@ -94,57 +113,25 @@ resume_agent = None
 chatbot_agent = None
 
 
-def _build_mistral(api_key: str, model: str):
-    return ChatMistralAI(
-        model=model,
-        temperature=0,
-        api_key=api_key,
-        timeout=60,
-        max_retries=2,
-    )
+def _active_model(cfg: dict, kind: str, default: str) -> ChatMistralAI:
+    """The model LLM settings chose for `kind` ("Parse" or "Chat").
 
-
-def _build_gemini(api_key: str, model: str):
-    return ChatGoogleGenerativeAI(
-        model=model,
-        temperature=0,
-        api_key=api_key,
-        timeout=60,
-        max_retries=2,
-    )
+    Anything but the Mistral provider, as an llm_config.json from before
+    Gemini's removal still names, gets the default rather than handing Mistral
+    a Gemini model id.
+    """
+    provider = next((p for p in cfg.get("providers", [])
+                     if p.get("id") == cfg.get(f"active{kind}Provider")), None)
+    if not provider or provider["id"] != "mistral":
+        return mistral(default)
+    return mistral(cfg.get(f"active{kind}Model") or default, provider.get("apiKey", ""))
 
 
 def reload_llm_agents():
     global parse_llm, chat_llm, jd_agent, resume_agent, chatbot_agent
     cfg = _load_config()
-
-    def provider_for(provider_id: str):
-        for p in cfg.get("providers", []):
-            if p["id"] == provider_id:
-                return p
-        return None
-
-    parse_provider = provider_for(cfg.get("activeParseProvider", "gemini"))
-    if parse_provider and parse_provider.get("apiKey"):
-        parse_model = cfg.get("activeParseModel", parse_provider["models"][0]["id"])
-        if parse_provider["id"] == "mistral":
-            parse_llm = _build_mistral(parse_provider["apiKey"], parse_model)
-        else:
-            parse_llm = _build_gemini(parse_provider["apiKey"], parse_model)
-    else:
-        parse_llm = _build_gemini(os.environ.get("GEMINI_API_KEY", ""), "gemini-3.6-flash")
-
-    chat_provider = provider_for(cfg.get("activeChatProvider", "gemini"))
-    if chat_provider and chat_provider.get("apiKey"):
-        chat_model = cfg.get("activeChatModel", chat_provider["models"][0]["id"])
-        if chat_provider["id"] == "gemini":
-            chat_llm = _build_gemini(chat_provider["apiKey"], chat_model)
-        elif chat_provider["id"] == "mistral":
-            chat_llm = _build_mistral(chat_provider["apiKey"], chat_model)
-        else:
-            chat_llm = _build_gemini(chat_provider["apiKey"], chat_model)
-    else:
-        chat_llm = _build_gemini(os.environ.get("GEMINI_API_KEY", ""), "gemini-3.6-flash")
+    parse_llm = _active_model(cfg, "Parse", PARSE_MODEL)
+    chat_llm = _active_model(cfg, "Chat", CHAT_MODEL)
 
     jd_agent = create_agent(
         model=parse_llm,
@@ -193,13 +180,20 @@ def reload_llm_agents():
         checkpointer=InMemorySaver(),
     )
 
-    print(f"[LLM Config] Reloaded agents: parse={parse_provider['id'] if parse_provider else 'env'} "
-          f"model={parse_model if parse_provider else 'gemini-3.6-flash'}, "
-          f"chat={chat_provider['id'] if chat_provider else 'env'} "
-          f"model={chat_model if chat_provider else 'gemini-2.5-flash'}", flush=True)
+    print(f"[LLM Config] Reloaded agents: parse=mistral/{parse_llm.model}, "
+          f"chat=mistral/{chat_llm.model}, {REQUESTS_PER_MINUTE:g} requests/min per model",
+          flush=True)
 
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+# The all-candidates chat (the dashboard's: no resume picked) sends every
+# resume, and the plan allows 40k tokens/min per model: 44 resumes were ~63k
+# tokens, so every message failed. Each resume gets an equal share of this
+# instead, ~15k tokens in all, which leaves room for a second message in the
+# same minute. ponytail: long resumes are cut in that mode; raise it with the
+# plan, or scope the dashboard chat to one JD's candidates.
+ALL_RESUMES_CHARS = 60_000
 
 
 def _redact_contact(text: str, metadata: dict) -> str:
@@ -225,8 +219,12 @@ def resumes_context(request: ModelRequest) -> str:
     else:
         result = vector_store.get(where={"document_type": {"$eq": "resume"}}, include=["documents", "metadatas"])
 
+    share = None if resume_uuid else ALL_RESUMES_CHARS // max(1, len(result["documents"]))
+    # Each resume headed by its name: once they are cut to a share, Ministral
+    # 8B counted 18 candidates among 44 by guessing where one ended.
     resumes = "\n\n---\n\n".join(
-        _redact_contact(text, metadata)
+        f"Candidate: {metadata.get('candidate_name') or 'unnamed'}\n"
+        + _redact_contact(text, metadata)[:share]
         for text, metadata in zip(result["documents"], result["metadatas"])
     )
 
@@ -256,7 +254,21 @@ def resumes_context(request: ModelRequest) -> str:
             if jd["documents"]:
                 prompt += "Job description:\n\n" + jd["documents"][0] + "\n\n"
 
-    return prompt + "Uploaded resumes:\n\n" + (resumes or "No resumes uploaded yet.")
+    return (prompt + f"Uploaded resumes ({len(result['documents'])} candidates):\n\n"
+            + (resumes or "No resumes uploaded yet."))
 
 
 reload_llm_agents()
+
+
+if __name__ == "__main__":
+    # Offline self-check: .venv/bin/python agents.py
+    a, b = mistral("check-model"), mistral("check-model")
+    assert a.rate_limiter is b.rate_limiter, "one limiter per model, shared by every caller"
+    assert mistral("check-other").rate_limiter is not a.rate_limiter, "models have their own limits"
+    assert a.rate_limiter.acquire(blocking=False), "the first request goes at once"
+    assert not b.rate_limiter.acquire(blocking=False), "the next waits for its slot"
+    stale = {"providers": [{"id": "gemini", "apiKey": "x", "models": []}],
+             "activeParseProvider": "gemini", "activeParseModel": "gemini-3.6-flash"}
+    assert _active_model(stale, "Parse", PARSE_MODEL).model == PARSE_MODEL, "a Gemini config falls back"
+    print("agents self-check passed")

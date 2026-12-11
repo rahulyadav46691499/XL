@@ -1103,7 +1103,9 @@ async def delete_resume(resume_uuid: str):
 async def chatbot(user_input: str, thread_id: str = "default", resume_uuid: str = ""):
     print(f"[Chatbot] thread={thread_id} resume={resume_uuid or 'all'} question: {user_input}", flush=True)
     try:
-        result = agents.chatbot_agent.invoke(
+        # ainvoke, not invoke: the call can wait for its rate-limit slot
+        # (agents.mistral), and a blocking wait here froze every request.
+        result = await agents.chatbot_agent.ainvoke(
             {
                 "messages": [
                     {
@@ -1126,8 +1128,8 @@ async def chatbot(user_input: str, thread_id: str = "default", resume_uuid: str 
         text = str(exc)
         if "UNAUTHENTICATED" in text or "401" in text or "invalid_api_key" in text.lower():
             detail = (f"The {provider} API key was rejected. Add a valid key for "
-                      f"{provider} under LLM settings, or switch the chat model to "
-                      f"another provider.")
+                      f"{provider} under LLM settings, or as MISTRAL_API_KEY in "
+                      f"backend/.env.")
         elif "429" in text or "quota" in text.lower() or "rate" in text.lower():
             detail = f"The {provider} account is out of quota or rate-limited. Try again shortly."
         else:
