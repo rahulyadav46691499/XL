@@ -9,7 +9,7 @@
 | **Pydantic** | 2.13.4 | Data validation & structured output | Enforces schema for LLM responses (JDOutput, ResumeOutput) |
 | **LangChain** | 1.3.13 | LLM orchestration | Agent creation with structured response formatting |
 | **LangGraph** | 1.2.9 | Agent state machine | Middleware support (`dynamic_prompt`), checkpointing (`InMemorySaver`), multi-turn chat |
-| **LangChain MistralAI** | 1.1.6 | The only LLM + embeddings provider | `ministral-14b-2512` for structured extraction and the document check, `ministral-8b-2512` for the chatbot and call scoring, `mistral-embed` for vector embeddings. Gemini was removed 2026-12-11 |
+| **LangChain MistralAI** | 1.1.6 | The only LLM + embeddings provider | `ministral-8b-2512` for structured extraction, the chatbot and call scoring, `ministral-3b-2512` for the document check, `mistral-embed` for vector embeddings. Gemini was removed 2026-12-11 |
 | **LangChain Chroma** | 1.1.0 | Vector DB integration | Persistent document + embedding storage with metadata filtering |
 | **ChromaDB** | (via langchain-chroma) | Vector database | Open-source, embedded, supports metadata queries — no external DB needed |
 | **LiteParse** | 2.5.1 | Document parsing | Extracts text from PDFs and other uploaded documents |
@@ -42,11 +42,11 @@
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                        AI / LLM Layer                                   │
 │  ┌─────────────────────────┐    ┌──────────────────────────────────┐   │
-│  │  Mistral (ministral-14b)│    │  Mistral (ministral-8b)          │   │
+│  │  Mistral (ministral-8b) │    │  Mistral (ministral-8b)          │   │
 │  │  - JD structured extract│    │  - HR chatbot assistant          │   │
 │  │  - Resume structured    │    │  - Conversational Q&A            │   │
 │  │    extract               │    │  - Candidate comparison          │   │
-│  │  - Document check        │    │  - Post-call scoring             │   │
+│  │  - Document check (3b)   │    │  - Post-call scoring             │   │
 │  │  Embeddings: mistral-    │    │  Each model: 2 requests/min,     │   │
 │  │    embed                 │    │  queued (agents.mistral)         │   │
 │  └─────────────────────────┘    └──────────────────────────────────┘   │
@@ -246,8 +246,8 @@ different rules:
 
 | Decision | Rationale |
 |---|---|
-| **One provider, two models** | Mistral only (Gemini removed 2026-12-11, after Google disabled its key). `ministral-14b-2512` handles structured extraction (deterministic, `temperature=0`), `ministral-8b-2512` open-ended chat and call scoring; both are what the free plan allows (Medium and Small get 0 requests/min). |
-| **Rate limit as a queue** | The plan allows 2 requests/min per model and `ChatMistralAI` does not retry a 429, so `agents.mistral()` gives each model one shared `InMemoryRateLimiter` (one request per ~31s, `MISTRAL_REQUESTS_PER_MINUTE`). Calls wait for a slot instead of failing: a resume costs two parse-model calls (document check, extraction), so a batch runs at about one resume a minute, and the extraction has no overall timeout because the queue wait would count against it. The chatbot uses `ainvoke` so a wait never blocks the event loop. The all-candidates chat gives each resume an equal share of 60k chars (`ALL_RESUMES_CHARS`) to stay under the 40k tokens/min limit. |
+| **Small models, no echo** | Mistral only (Gemini removed 2026-12-11, after Google disabled its key). `ministral-8b-2512` handles structured extraction (deterministic, `temperature=0`), chat and call scoring; `ministral-3b-2512` the document check, which needs no more and so gets its own rate limit. The free plan allows nothing larger that is fast (Medium and Small get 0 requests/min). The output schemas have no `text` field: retyping the document was most of each call's output, and a 3.5k-char JD timed out twice on 14B (2026-12-11). 8B matched 14B's names, contacts and employment at a third of the time; the parser's text is stored and embedded instead. |
+| **Rate limit as a queue** | The plan allows 2 requests/min per model and `ChatMistralAI` does not retry a 429, so `agents.mistral()` gives each model one shared `InMemoryRateLimiter` (one request per ~31s, `MISTRAL_REQUESTS_PER_MINUTE`). Calls wait for a slot instead of failing: a resume costs one call on each of two models (document check on 3B, extraction on 8B), so a batch runs at about two resumes a minute, and the extraction has no overall timeout because the queue wait would count against it. The chatbot uses `ainvoke` so a wait never blocks the event loop. The all-candidates chat gives each resume an equal share of 60k chars (`ALL_RESUMES_CHARS`) to stay under the 40k tokens/min limit. |
 | **PII redaction in chatbot** | Email and phone are stripped from resume text before reaching the LLM middleware — defense-in-depth beyond prompt instructions. |
 | **Parallel resume processing** | `asyncio.gather` with `return_exceptions=True` ensures one bad resume doesn't fail the whole batch. |
 | **Local file storage** | Original resumes saved to `resume_files/` keyed by UUID, original JDs to `jd_files/` keyed by job id. Both are served with `Content-Disposition: inline` so HR opens them in a tab instead of downloading. A rekeyed JD keeps its old filename — the path is in metadata, so the name doesn't matter. A comment notes this should move to object storage for multi-box deployments. |
@@ -591,12 +591,14 @@ prints one candidate per category.
 
 ## 8. Structured Output Schemas
 
+Neither has a `text` field: the document text stored and embedded is the
+parser's, not a copy the model retyped (see "Small models, no echo" above).
+
 ### 8.1 JDOutput
 
 ```python
 class JDOutput(BaseModel):
     skills: list[str]       # Skills from the job description
-    text: str               # The complete original JD text
 ```
 
 ### 8.2 ResumeOutput
@@ -611,7 +613,6 @@ class ResumeOutput(BaseModel):
     summary: str                        # One-sentence fit summary
     green_flags: list[str]              # Positive signals vs JD
     red_flags: list[str]                # Concerns/gaps vs JD
-    text: str                           # Complete original resume text (verbatim)
 ```
 
 ---

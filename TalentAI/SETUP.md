@@ -333,8 +333,8 @@ the app (parsing, match scores, chat, call scoring: Mistral does all of it), the
 Sarvam values (§4) for phone calls.
 
 `llm_config.json` (the app's LLM settings, project root) is left out for the
-same reason. Without it the backend runs on Mistral (Ministral 14B parses,
-Ministral 8B chats) with the key from `.env`;
+same reason. Without it the backend runs on Mistral (Ministral 8B parses
+and chats, Ministral 3B checks the file type) with the key from `.env`;
 the file is written, keys included, the first time someone saves the LLM
 settings in the app.
 

@@ -26,12 +26,14 @@ Everything except the **AI Phone Call** button works without the Sarvam values
 in `backend/.env`; without them that button says which are missing.
 
 **All the AI runs on Mistral**, one key (`MISTRAL_API_KEY`); Gemini was removed
-on 2026-12-11, after Google disabled its key. Ministral 14B parses JDs and
-resumes and runs the document check, Ministral 8B chats and scores calls,
+on 2026-12-11, after Google disabled its key. Ministral 8B parses JDs and
+resumes, chats and scores calls, Ministral 3B runs the document check,
 `mistral-embed` makes the match score. The free plan allows 2 requests/min per
 model (Medium and Small: 0), so `backend/agents.py:mistral()` queues every call
 behind one rate limiter per model (`MISTRAL_REQUESTS_PER_MINUTE`): a batch of
-resumes runs at about one a minute. Why each piece is shaped that way: the
+resumes runs at about two a minute. The model never retypes the document: the
+parser's text is what gets stored and embedded (a `text` field in the output
+schema made a JD upload time out on 14B, 2026-12-11). Why each piece is shaped that way: the
 decisions table in `backend/ARCHITECTURE.md`.
 
 `.claude/launch.json` defines these same two for the Browser pane, plus

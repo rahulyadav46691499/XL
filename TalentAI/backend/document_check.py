@@ -11,8 +11,8 @@ runs on the parsed text and, if the file is the wrong kind, the upload stops
 there — no extraction, no embedding, nothing stored, and HR gets a sentence
 naming what the file looks like instead.
 
-The classifier is the LLM already configured for parsing
-(`agents.parse_llm`), called with LangChain's structured output
+The classifier is Ministral 3B (`agents.check_llm`): a four-way label needs
+no more, and its own rate limit keeps it from queueing behind parsing. Called with LangChain's structured output
 (`with_structured_output`, the documented pattern for a classification with a
 fixed set of answers). No second provider, no new dependency — and, being
 structured, the answer is a `Literal`, not a sentence to be regex'd.
@@ -95,7 +95,7 @@ def verify_document(text: str, expected: str, filename: str) -> None:
         return
 
     try:
-        classifier = agents.parse_llm.with_structured_output(DocumentCheck)
+        classifier = agents.check_llm.with_structured_output(DocumentCheck)
         result: DocumentCheck = classifier.invoke(
             [
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -147,10 +147,10 @@ if __name__ == "__main__":
             raise RuntimeError("no api key")
 
     long_text = "x" * (MIN_CHARS + 10)
-    real = agents.parse_llm
+    real = agents.check_llm
 
     try:
-        agents.parse_llm = _Stub("resume")
+        agents.check_llm = _Stub("resume")
         verify_document(long_text, "resume", "cv.pdf")  # right kind, no raise
 
         try:
@@ -160,7 +160,7 @@ if __name__ == "__main__":
             assert "looks like a resume" in exc.detail, exc.detail
             assert "Upload a job description" in exc.detail, exc.detail
 
-        agents.parse_llm = _Stub("other", "an invoice")
+        agents.check_llm = _Stub("other", "an invoice")
         try:
             verify_document(long_text, "resume", "bill.pdf")
             raise AssertionError("an invoice in the resume batch must be refused")
@@ -168,7 +168,7 @@ if __name__ == "__main__":
             assert "looks like an invoice" in exc.detail, exc.detail
 
         # 'other' with no detail must still read as a sentence.
-        agents.parse_llm = _Stub("other")
+        agents.check_llm = _Stub("other")
         try:
             verify_document(long_text, "resume", "mystery.pdf")
             raise AssertionError("unknown document must be refused")
@@ -176,13 +176,13 @@ if __name__ == "__main__":
             assert "looks like something else" in exc.detail, exc.detail
 
         # Fail-open: a classifier that cannot run must not block the upload.
-        agents.parse_llm = _Broken()
+        agents.check_llm = _Broken()
         verify_document(long_text, "resume", "cv.pdf")
 
         # Too short to judge — no call is made at all, so the broken stub above
         # would raise if this tried.
         verify_document("two lines", "resume", "scan.pdf")
     finally:
-        agents.parse_llm = real
+        agents.check_llm = real
 
     print("document_check: all checks passed")

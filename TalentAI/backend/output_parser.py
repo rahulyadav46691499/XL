@@ -9,9 +9,12 @@ from pydantic import BaseModel, Field
 # inventing a finding.
 MAX_FLAGS = 5
 
+# Neither schema has a `text` field any more. The model used to retype the
+# whole document into one, which was most of every call's output: a 3.5k-char
+# JD timed out twice on Ministral 14B (2026-12-11). The parser already has the
+# text, verbatim, and logic.py stores that.
 class JDOutput(BaseModel):
     skills: list[str] = Field(description="Skills from the job description")
-    text:str = Field(description="The complete original job-description text.")
 
 class ResumeOutput(BaseModel):
     name: str = Field(description="Name of the candidate")
@@ -69,4 +72,3 @@ class ResumeOutput(BaseModel):
     # screening_questions was here and made the model retype the eight fixed
     # Standard Recruitment & Eligibility Checks for every resume. They are the
     # same eight every time — see screening_questions.py.
-    text:str = Field(description="The complete original resume text, verbatim and unabridged — including the email and phone number.")

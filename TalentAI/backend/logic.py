@@ -239,7 +239,7 @@ async def create_jd(
 
         document = Document(
             id=jd_id,
-            page_content=jd_output.text,
+            page_content=jd_text,
             metadata={
                 "uuid": jd_id,
                 "document_type": "job_description",
@@ -274,7 +274,7 @@ async def create_jd(
             "source": file.filename,
             "skills": jd_output.skills,
             "role_criteria": criteria,
-            "text": jd_output.text,
+            "text": jd_text,
             "message": f"{jd_id} uploaded successfully",
         }
 
@@ -449,7 +449,7 @@ async def create_resume(file: UploadFile,jd_uuid: str,upload_id: str = "") -> di
         print(f"[Resume] summary: {resume_output.summary}", flush=True)
 
         stage(upload_id, "embedding")
-        similarity_score = await calculate_similarity(resume_text=resume_output.text,
+        similarity_score = await calculate_similarity(resume_text=resume_text,
                                                       jd_text=jd_document.page_content,)
         print(f"[Resume] embedding similarity vs JD: {similarity_score}%", flush=True)
 
@@ -464,7 +464,7 @@ async def create_resume(file: UploadFile,jd_uuid: str,upload_id: str = "") -> di
 
         document = Document(
             id=resume_uuid,
-            page_content=resume_output.text,
+            page_content=resume_text,
             metadata={
                 "uuid": resume_uuid,
                 "document_type": "resume",

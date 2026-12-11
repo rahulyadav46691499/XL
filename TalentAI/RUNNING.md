@@ -73,8 +73,8 @@ Then open `backend/.env` in an editor and set at least:
 | `MISTRAL_API_KEY` | **Required for all the AI:** resume/JD parsing, match scores, chat, scoring a finished phone call | [console.mistral.ai](https://console.mistral.ai) |
 
 Mistral's free plan allows 2 requests a minute per model, and the app queues
-its calls to stay under that, so a batch of resumes takes about a minute per
-resume. If your plan allows more, set `MISTRAL_REQUESTS_PER_MINUTE`.
+its calls to stay under that, so a batch of resumes takes about half a minute
+per resume. If your plan allows more, set `MISTRAL_REQUESTS_PER_MINUTE`.
 
 The `SARVAM_*` values are only for the **AI Phone Call** button. Leave them
 empty and everything else works; SETUP.md §4 explains each one.
@@ -188,7 +188,7 @@ The full list is in `CLAUDE.md` §4.
 | `next: command not found` | `npm install` in `frontend/` has not run or failed |
 | `address already in use` on 8000 or 3000 | Something else holds the port. macOS: `lsof -nP -iTCP:8000 -sTCP:LISTEN`. Windows: `netstat -ano \| findstr :8000` |
 | Resume upload or chat fails with an API/auth error | `MISTRAL_API_KEY` missing or wrong in `backend/.env` (or in the app's LLM settings). Restart the backend after editing it |
-| A batch of resumes takes minutes | Expected on Mistral's free plan: about a minute per resume (step 1). Raise `MISTRAL_REQUESTS_PER_MINUTE` if your plan allows |
+| A batch of resumes takes minutes | Expected on Mistral's free plan: about half a minute per resume (step 1). Raise `MISTRAL_REQUESTS_PER_MINUTE` if your plan allows |
 | "AI Phone Call" says calls are not set up | Expected without the Sarvam keys. See SETUP.md §4 |
 | A pip package tries to compile on Windows | Use Python 3.13, or install the C++ Build Tools for Visual Studio |
 

@@ -22,8 +22,12 @@ CONFIG_PATH = Path(__file__).parent.parent / "llm_config.json"
 # Google disabled its key. These are the models this account's plan allows:
 # Mistral Medium, Small and Magistral get 0 requests/min (429, checked
 # 2026-12-07 and 2026-12-11), the Ministral family 2 requests/min each.
-PARSE_MODEL = "ministral-14b-2512"
+# 8B extracts the same names, contacts and employment as 14B in a third of the
+# time; the document check is a four-way label, so it gets 3B, and with it its
+# own rate limit, so a file's two calls don't queue behind each other.
+PARSE_MODEL = "ministral-8b-2512"
 CHAT_MODEL = "ministral-8b-2512"
+CHECK_MODEL = "ministral-3b-2512"
 
 # Default config used when no stored config exists.
 DEFAULT_CONFIG = {
@@ -107,6 +111,7 @@ class ChatContext:
 
 # Module-level LLM instances and agents, reloaded when config changes.
 parse_llm = None
+check_llm = None
 chat_llm = None
 jd_agent = None
 resume_agent = None
@@ -128,8 +133,9 @@ def _active_model(cfg: dict, kind: str, default: str) -> ChatMistralAI:
 
 
 def reload_llm_agents():
-    global parse_llm, chat_llm, jd_agent, resume_agent, chatbot_agent
+    global parse_llm, check_llm, chat_llm, jd_agent, resume_agent, chatbot_agent
     cfg = _load_config()
+    check_llm = mistral(CHECK_MODEL)
     parse_llm = _active_model(cfg, "Parse", PARSE_MODEL)
     chat_llm = _active_model(cfg, "Chat", CHAT_MODEL)
 
@@ -138,8 +144,7 @@ def reload_llm_agents():
         response_format=JDOutput,
         system_prompt=(
             "Extract structured information from the supplied job description. "
-            "Only include skills that are present in the document. "
-            "Return the complete original text without summarizing it."
+            "Only include skills that are present in the document."
         ),
     )
 
@@ -167,9 +172,7 @@ def reload_llm_agents():
             "education dates, an unexplained gap between jobs, job hopping (several "
             "stints under about eighteen months), or another serious negative. Quote the "
             "specific years and employers in the question so it stands alone when read "
-            "aloud. A continuous history with no short stints must return an empty list. "
-            "In the text field return the complete original resume text only "
-            "(never the job description), without summarizing it."
+            "aloud. A continuous history with no short stints must return an empty list."
         ),
     )
 
@@ -180,7 +183,7 @@ def reload_llm_agents():
         checkpointer=InMemorySaver(),
     )
 
-    print(f"[LLM Config] Reloaded agents: parse=mistral/{parse_llm.model}, "
+    print(f"[LLM Config] Reloaded agents: parse=mistral/{parse_llm.model}, check=mistral/{check_llm.model}, "
           f"chat=mistral/{chat_llm.model}, {REQUESTS_PER_MINUTE:g} requests/min per model",
           flush=True)
 
@@ -271,4 +274,7 @@ if __name__ == "__main__":
     stale = {"providers": [{"id": "gemini", "apiKey": "x", "models": []}],
              "activeParseProvider": "gemini", "activeParseModel": "gemini-3.6-flash"}
     assert _active_model(stale, "Parse", PARSE_MODEL).model == PARSE_MODEL, "a Gemini config falls back"
+    assert "text" not in JDOutput.model_fields and "text" not in ResumeOutput.model_fields, \
+        "the model must not retype the document: that echo is what timed uploads out"
+    assert check_llm.rate_limiter is not parse_llm.rate_limiter, "the check must not queue behind parsing"
     print("agents self-check passed")
